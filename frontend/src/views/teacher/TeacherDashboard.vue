@@ -373,4 +373,5 @@ watch(filteredStudents, () => {
   -webkit-background-clip: text;
   background-clip: text;
 }
+
 </style>
