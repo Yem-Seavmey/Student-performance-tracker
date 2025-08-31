@@ -8,10 +8,8 @@
         @refresh="refreshData"
       />
 
-      
       <KpiCards :kpi-data="kpiData" />
 
-       
       <FilterBar
         v-model:filters="filters"
         :filtered-count="filteredStudents.length"
@@ -20,16 +18,13 @@
         @clear-filters="clearFilters"
       />
 
-       
       <Alerts
         v-if="alertStudents.length > 0"
         :alert-students="alertStudents"
         @select-student="selectedStudent = $event"
       />
 
-       
       <div class="grid grid-cols-1 lg:grid-cols-4 gap-8">
-         
         <div class="lg:col-span-1">
           <StudentSelector
             :students="filteredStudents"
@@ -38,15 +33,12 @@
           />
         </div>
 
-         
         <div class="lg:col-span-3 space-y-8">
-           
           <StudentInfo
             :student="selectedStudent"
             @export="exportStudentData"
           />
 
-           
           <Charts
             :student="selectedStudent"
             :pie-chart-type="pieChartType"
@@ -57,9 +49,10 @@
         </div>
       </div>
 
-       
-      <div v-if="notification.show"
-           class="fixed bottom-4 right-4 bg-blue-500 text-white px-6 py-3 rounded-lg shadow-lg transition-all duration-300 z-50">
+      <div
+        v-if="notification.show"
+        class="fixed bottom-4 right-4 bg-blue-500 text-white px-6 py-3 rounded-lg shadow-lg transition-all duration-300 z-50"
+      >
         {{ notification.message }}
       </div>
     </div>
@@ -76,7 +69,11 @@ import StudentSelector from '@/components/teacher/Dashboard/StudentSelector.vue'
 import StudentInfo from '@/components/teacher/Dashboard/StudentInfo.vue'
 import Charts from '@/components/teacher/Dashboard/Charts.vue'
 
-// Sample students data - EXACT SAME AS ORIGINAL
+/**
+ * ===========================
+ *  MOCK STUDENT DATA (fallback)
+ * ===========================
+ */
 const studentsData = ref([
   {
     id: 1,
@@ -195,29 +192,86 @@ const studentsData = ref([
   }
 ])
 
-// State - EXACT SAME AS ORIGINAL
+/**
+ * =========
+ *   STATE
+ * =========
+ */
 const currentTime = ref('')
 const isRefreshing = ref(false)
 const pieChartType = ref('doughnut')
 const notification = ref({ show: false, message: '' })
-const filters = ref({
-  name: '',
-  subject: '',
-  performance: ''
-})
+const filters = ref({ name: '', subject: '', performance: '' })
 const selectedStudent = ref(studentsData.value[0])
 
-// Time update - EXACT SAME AS ORIGINAL
+/**
+ * ============
+ *  API STATS
+ * ============
+ */
+const apiStats = ref({
+  total_students: null,
+  avg_grade: null,
+  avg_attendance: null,
+  alerts: null
+})
+
+const isNum = v => typeof v === 'number' && !Number.isNaN(v)
+const pickNum = (obj, keys) => {
+  for (const k of keys) {
+    const v = obj?.[k]
+    if (isNum(v)) return v
+  }
+  return null
+}
+
+const normalizeStats = (payload) => {
+  let root = payload
+  if (root?.data) root = root.data
+  if (root?.stats) root = root.stats
+  return {
+    total_students: pickNum(root, ['total_students','totalStudents','total']),
+    avg_grade: pickNum(root, ['avg_grade','avgGrade']),
+    avg_attendance: pickNum(root, ['avg_attendance','avgAttendance']),
+    alerts: pickNum(root, ['alerts','alert_count'])
+  }
+}
+
+const fetchStats = async () => {
+  try {
+    const res = await fetch('http://127.0.0.1:8000/api/admin/stats', {
+      method: 'GET',
+      headers: { 'Accept': 'application/json' }
+    })
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    const json = await res.json()
+    apiStats.value = normalizeStats(json)
+    showNotification('Stats loaded from API')
+  } catch (err) {
+    console.error('Failed to fetch stats:', err)
+    showNotification('Could not reach API — showing fallback')
+  }
+}
+
+/**
+ * ============
+ *   TIME
+ * ============
+ */
 const updateTime = () => {
   currentTime.value = new Date().toLocaleString()
 }
 
-// Computed properties - EXACT SAME AS ORIGINAL
+/**
+ * ===================
+ *  COMPUTED VALUES
+ * ===================
+ */
 const filteredStudents = computed(() => {
   return studentsData.value.filter(student => {
     const nameMatch = !filters.value.name || student.name.toLowerCase().includes(filters.value.name.toLowerCase())
-    const subjectMatch = !filters.value.subject || student.subjects.some(subject =>
-      subject.name.toLowerCase().includes(filters.value.subject.toLowerCase())
+    const subjectMatch = !filters.value.subject || student.subjects.some(s =>
+      s.name.toLowerCase().includes(filters.value.subject.toLowerCase())
     )
     const performanceMatch = !filters.value.performance || getPerformanceLevel(student) === filters.value.performance
     return nameMatch && subjectMatch && performanceMatch
@@ -226,144 +280,125 @@ const filteredStudents = computed(() => {
 
 const availableSubjects = computed(() => {
   const subjects = new Set()
-  studentsData.value.forEach(student => {
-    student.subjects.forEach(subject => subjects.add(subject.name))
-  })
+  studentsData.value.forEach(s => s.subjects.forEach(sub => subjects.add(sub.name)))
   return Array.from(subjects).sort()
 })
 
 const kpiData = computed(() => {
-  const total = filteredStudents.value.length
-  const avgGrade = total > 0 ? Math.round(filteredStudents.value.reduce((sum, s) => sum + s.averageGrade, 0) / total) : 0
-  const avgAttendance = total > 0 ? Math.round(filteredStudents.value.reduce((sum, s) => sum + s.attendanceRate, 0) / total) : 0
-  const alerts = filteredStudents.value.filter(s => s.averageGrade < 75 || s.attendanceRate < 80).length
+  const localTotal = filteredStudents.value.length
+  const localAvgGrade = localTotal > 0 ? Math.round(filteredStudents.value.reduce((sum,s)=>sum+s.averageGrade,0)/localTotal) : 0
+  const localAvgAttendance = localTotal > 0 ? Math.round(filteredStudents.value.reduce((sum,s)=>sum+s.attendanceRate,0)/localTotal) : 0
+  const localAlerts = filteredStudents.value.filter(s=>s.averageGrade<75||s.attendanceRate<80).length
 
   return [
     {
-      title: 'Total Students',
-      value: total,
-      icon: 'Users',
-      gradient: 'from-blue-500 to-blue-600',
-      textColor: 'text-blue-600',
-      badgeColor: 'bg-blue-100 text-blue-700',
-      change: '+12%'
+      title:'Total Students',
+      value: isNum(apiStats.value.total_students) ? apiStats.value.total_students : localTotal,
+      icon:'Users',
+      gradient:'from-blue-500 to-blue-600',
+      textColor:'text-blue-600',
+      badgeColor:'bg-blue-100 text-blue-700',
+      change:'+12%'
     },
     {
-      title: 'Average Grade',
-      value: `${avgGrade}%`,
-      icon: 'TrendingUp',
-      gradient: 'from-green-500 to-green-600',
-      textColor: 'text-green-600',
-      badgeColor: 'bg-green-100 text-green-700',
-      change: '+5.2%'
+      title:'Average Grade',
+      value: `${isNum(apiStats.value.avg_grade)?Math.round(apiStats.value.avg_grade):localAvgGrade}%`,
+      icon:'TrendingUp',
+      gradient:'from-green-500 to-green-600',
+      textColor:'text-green-600',
+      badgeColor:'bg-green-100 text-green-700',
+      change:'+5.2%'
     },
     {
-      title: 'Attendance Rate',
-      value: `${avgAttendance}%`,
-      icon: 'Calendar',
-      gradient: 'from-purple-500 to-purple-600',
-      textColor: 'text-purple-600',
-      badgeColor: 'bg-purple-100 text-purple-700',
-      change: '-2.1%'
+      title:'Attendance Rate',
+      value: `${isNum(apiStats.value.avg_attendance)?Math.round(apiStats.value.avg_attendance):localAvgAttendance}%`,
+      icon:'Calendar',
+      gradient:'from-purple-500 to-purple-600',
+      textColor:'text-purple-600',
+      badgeColor:'bg-purple-100 text-purple-700',
+      change:'-2.1%'
     },
     {
-      title: 'Performance Alerts',
-      value: alerts,
-      icon: 'AlertTriangle',
-      gradient: 'from-red-500 to-red-600',
-      textColor: 'text-red-600',
-      badgeColor: 'bg-red-100 text-red-700',
-      change: '-15%'
+      title:'Performance Alerts',
+      value: isNum(apiStats.value.alerts)?apiStats.value.alerts:localAlerts,
+      icon:'AlertTriangle',
+      gradient:'from-red-500 to-red-600',
+      textColor:'text-red-600',
+      badgeColor:'bg-red-100 text-red-700',
+      change:'-15%'
     }
   ]
 })
 
-const alertStudents = computed(() => {
-  return filteredStudents.value.filter(student =>
-    student.averageGrade < 75 || student.attendanceRate < 80
-  )
-})
+const alertStudents = computed(() =>
+  filteredStudents.value.filter(s=>s.averageGrade<75||s.attendanceRate<80)
+)
 
-const hasActiveFilters = computed(() => {
-  return Object.values(filters.value).some(value => value !== '')
-})
+const hasActiveFilters = computed(() =>
+  Object.values(filters.value).some(v=>v!=='')
+)
 
-// Methods - EXACT SAME AS ORIGINAL
+/**
+ * ==============
+ *   METHODS
+ * ==============
+ */
 const refreshData = async () => {
   isRefreshing.value = true
   showNotification('Refreshing data...')
-  
-  // Simulate API call
-  await new Promise(resolve => setTimeout(resolve, 1500))
-  
-  // Randomly update some values
-  studentsData.value.forEach(student => {
-    const variation = (Math.random() - 0.5) * 4
-    student.averageGrade = Math.max(0, Math.min(100, student.averageGrade + variation))
-    student.attendanceRate = Math.max(0, Math.min(100, student.attendanceRate + (Math.random() - 0.5) * 6))
-  })
-  
+  await fetchStats()
   isRefreshing.value = false
   showNotification('Data updated successfully')
 }
 
 const exportStudentData = () => {
-  const data = JSON.stringify(selectedStudent.value, null, 2)
-  const blob = new Blob([data], { type: 'application/json' })
+  const data = JSON.stringify(selectedStudent.value,null,2)
+  const blob = new Blob([data], { type:'application/json' })
   const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = `${selectedStudent.value.name}_data.json`
+  const a=document.createElement('a')
+  a.href=url
+  a.download=`${selectedStudent.value.name}_data.json`
   a.click()
   showNotification('Student data exported')
 }
 
-const exportChart = (chartType) => {
-  showNotification(`${chartType} chart exported`)
-}
-
+const exportChart = (chartType) => showNotification(`${chartType} chart exported`)
 const sortSubjects = () => {
-  selectedStudent.value.subjects.sort((a, b) => b.grade - a.grade)
+  selectedStudent.value.subjects.sort((a,b)=>b.grade-a.grade)
   showNotification('Subjects sorted by grade')
 }
-
 const toggleChartType = () => {
-  pieChartType.value = pieChartType.value === 'doughnut' ? 'pie' : 'doughnut'
+  pieChartType.value = pieChartType.value==='doughnut'?'pie':'doughnut'
   showNotification(`Switched to ${pieChartType.value} chart`)
 }
-
 const clearFilters = () => {
-  filters.value = {
-    name: '',
-    subject: '',
-    performance: ''
-  }
+  filters.value={name:'',subject:'',performance:''}
   showNotification('Filters cleared')
 }
-
 const showNotification = (message) => {
-  notification.value = { show: true, message }
-  setTimeout(() => {
-    notification.value.show = false
-  }, 3000)
+  notification.value={show:true,message}
+  setTimeout(()=>notification.value.show=false,3000)
 }
-
-// Utility methods - EXACT SAME AS ORIGINAL
 const getPerformanceLevel = (student) => {
-  if (student.averageGrade < 75 || student.attendanceRate < 80) return 'at-risk'
-  if (student.averageGrade >= 85 && student.attendanceRate >= 90) return 'excellent'
+  if(student.averageGrade<75||student.attendanceRate<80) return 'at-risk'
+  if(student.averageGrade>=85&&student.attendanceRate>=90) return 'excellent'
   return 'good'
 }
 
-// Lifecycle - EXACT SAME AS ORIGINAL
+/**
+ * ===============
+ *   LIFECYCLE
+ * ===============
+ */
 onMounted(() => {
   updateTime()
-  setInterval(updateTime, 1000)
+  setInterval(updateTime,1000)
+  fetchStats()
 })
 
 watch(filteredStudents, () => {
-  if (selectedStudent.value && !filteredStudents.value.some(s => s.id === selectedStudent.value.id)) {
-    selectedStudent.value = filteredStudents.value[0] || null
+  if(selectedStudent.value && !filteredStudents.value.some(s=>s.id===selectedStudent.value.id)){
+    selectedStudent.value = filteredStudents.value[0]||null
   }
 })
 </script>
@@ -373,5 +408,4 @@ watch(filteredStudents, () => {
   -webkit-background-clip: text;
   background-clip: text;
 }
-
 </style>
